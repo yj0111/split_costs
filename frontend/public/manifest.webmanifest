@@ -1,0 +1,15 @@
+{
+  "name": "정산타임",
+  "short_name": "정산타임",
+  "description": "여행·모임 정산, 영수증처럼 뽑아드려요",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#F5F5F2",
+  "theme_color": "#3E9C8B",
+  "lang": "ko",
+  "icons": [
+    {"src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+  ]
+}
