@@ -1,0 +1,11 @@
+backend/.gradle/
+backend/build/
+backend/data/
+frontend/node_modules/
+frontend/dist/
+frontend/.env
+frontend/tsconfig.tsbuildinfo
+.idea/
+*.iml
+.vscode/
+.DS_Store
