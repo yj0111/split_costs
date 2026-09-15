@@ -1,0 +1,14 @@
+# 로컬 PostgreSQL (선택). 기본 실행은 H2라서 없어도 돌아간다.
+#   docker compose up -d
+#   cd backend && gradle bootRun --args='--spring.profiles.active=postgres'
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: jeongsantime
+      POSTGRES_USER: jeongsantime
+      POSTGRES_PASSWORD: jeongsantime
+    ports: ["5432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+volumes:
+  pgdata:
