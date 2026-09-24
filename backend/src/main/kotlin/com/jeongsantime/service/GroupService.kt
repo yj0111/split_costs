@@ -148,6 +148,7 @@ class GroupService(
         val g = load(groupId)
         requireOwner(g, userId)
         g.inviteCode = newInviteCode()
+        events.publish(g.id, "group")
         return toDetail(g, Role.OWNER, userId, SettlementEngine.Mode.MIN)
     }
 
