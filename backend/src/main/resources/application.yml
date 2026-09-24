@@ -13,6 +13,8 @@ spring:
     open-in-view: false
     properties:
       hibernate.format_sql: false
+      # 그룹 상세를 읽을 때 멤버·지출·지출별 결제자/참여자/몫을 IN 쿼리로 묶어 읽는다 (N+1 완화)
+      hibernate.default_batch_fetch_size: 100
   h2:
     console:
       enabled: true

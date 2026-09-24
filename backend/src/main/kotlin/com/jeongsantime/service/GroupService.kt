@@ -32,11 +32,13 @@ import com.jeongsantime.domain.Settlement
 import com.jeongsantime.domain.SplitType
 import com.jeongsantime.repository.ExpenseRepository
 import com.jeongsantime.repository.GroupRepository
+import com.jeongsantime.repository.MemberRepository
 import com.jeongsantime.repository.MembershipRepository
 import com.jeongsantime.repository.SettlementRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.security.SecureRandom
 import java.time.Instant
 import java.time.LocalDate
@@ -46,6 +48,7 @@ import java.util.UUID
 @Transactional
 class GroupService(
     private val groups: GroupRepository,
+    private val members: MemberRepository,
     private val memberships: MembershipRepository,
     private val expenses: ExpenseRepository,
     private val settlements: SettlementRepository,
@@ -69,10 +72,23 @@ class GroupService(
         if (requireMember(group, userId).role != Role.OWNER) throw ForbiddenException("그룹을 만든 사람만 할 수 있어요")
     }
 
+    /**
+     * 목록 화면용 요약. 그룹마다 엔진을 돌리지 않고 집계 쿼리 4번으로 끝낸다
+     * (멤버십+그룹 1, 멤버 수 1, 지출 수 1, 지출 합계 1 — 그룹 수와 무관).
+     */
     @Transactional(readOnly = true)
-    fun listMine(userId: UUID): List<GroupSummaryDto> = groups.findAllVisibleTo(userId).map { g ->
-        val role = memberships.findByGroupIdAndUserId(g.id, userId)?.role ?: Role.MEMBER
-        g.toSummary(role, engine(g).total)
+    fun listMine(userId: UUID): List<GroupSummaryDto> {
+        val mine = memberships.findVisibleWithGroup(userId)
+        if (mine.isEmpty()) return emptyList()
+        val ids = mine.map { it.group.id }
+        val memberCounts = members.countByGroups(ids).associate { it.groupId to it.cnt.toInt() }
+        val expenseCounts = expenses.countByGroups(ids).associate { it.groupId to it.cnt.toInt() }
+        val totals = expenses.sumByGroups(ids, ExpenseKind.EXPENSE).associate { it.groupId to (it.total ?: BigDecimal.ZERO) }
+        return mine.map { ms ->
+            val g = ms.group
+            val total = (totals[g.id] ?: BigDecimal.ZERO).setScale(SettlementEngine.decimalsOf(g.currency), RoundingMode.HALF_UP)
+            g.toSummary(ms.role, memberCounts[g.id] ?: 0, expenseCounts[g.id] ?: 0, total)
+        }
     }
 
     @Transactional(readOnly = true)
@@ -86,7 +102,7 @@ class GroupService(
         val r = engine(g, mode)
         val summary = SettlementSummaryDto(
             currency = g.currency, total = r.total,
-            perPerson = if (g.members.isEmpty()) BigDecimal.ZERO else r.total.divide(BigDecimal(g.members.size), SettlementEngine.decimalsOf(g.currency), java.math.RoundingMode.HALF_UP),
+            perPerson = if (g.members.isEmpty()) BigDecimal.ZERO else r.total.divide(BigDecimal(g.members.size), SettlementEngine.decimalsOf(g.currency), RoundingMode.HALF_UP),
             fundIn = r.fundIn, paid = r.paid, owed = r.owed, net = r.net,
             transfers = r.transfers.map { TransferDto(it.from, it.to, it.amount) }, mode = mode,
         )

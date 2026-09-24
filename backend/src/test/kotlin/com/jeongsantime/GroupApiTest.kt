@@ -167,4 +167,21 @@ class GroupApiTest(@Autowired val mvc: MockMvc, @Autowired val om: ObjectMapper,
         mvc.perform(delete("/api/groups/$gid/members/$jisu").auth(owner)).andExpect(status().isNoContent)
         mvc.perform(get("/api/groups/$gid").auth(guest)).andExpect(status().isForbidden)
     }
+
+    @Test
+    fun `그룹 목록 요약 - 멤버 수, 지출 수, 합계`() {
+        val tok = token()
+        val (gid, ids) = group(tok)
+        mvc.perform(post("/api/groups/$gid/expenses").auth(tok).content(expenseBody(ids))).andExpect(status().isCreated)
+        mvc.perform(post("/api/groups/$gid/expenses").auth(tok).content(
+            """{"kind":"LOAN","amount":20000,"payers":[{"memberId":"${ids[1]}","amount":20000}],"participants":["${ids[2]}"]}"""
+        )).andExpect(status().isCreated)
+
+        val list = json(mvc.perform(get("/api/groups").auth(tok)).andExpect(status().isOk).andReturn().response.contentAsString)
+        val g = list.first { it["id"].asText() == gid }
+        assertEquals(3, g["memberCount"].asInt())
+        assertEquals(2, g["expenseCount"].asInt())
+        assertEquals(90000, g["total"].asInt()) // 빌려준 돈은 총 지출에 안 들어간다
+        assertEquals("OWNER", g["role"].asText())
+    }
 }
