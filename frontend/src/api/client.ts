@@ -64,11 +64,41 @@ export const api = {
     preview: (code: string) => req<InvitePreview>('GET', `/api/invites/${code}`),
     join: (code: string, body: { memberId?: string; name?: string }) => req<GroupDetail>('POST', `/api/invites/${code}/join`, body),
   },
-  /** 서버가 그룹 변경을 알려주는 SSE. 이벤트가 오면 onChange()로 다시 읽는다. */
+  /**
+   * 서버가 그룹 변경을 알려주는 SSE. 이벤트가 오면 onChange()로 다시 읽는다.
+   * EventSource는 헤더를 못 붙이므로, 헤더 인증으로 1분짜리 그룹 전용 티켓을 받아 쿼리로 보낸다.
+   * 티켓은 연결할 때만 검사되고, 끊기면 브라우저 자동 재연결(옛 티켓) 대신 새 티켓으로 다시 붙는다.
+   */
   subscribe(gid: string, onChange: () => void): () => void {
     if (!token || typeof EventSource === 'undefined') return () => {}
-    const es = new EventSource(`${BASE}/api/groups/${gid}/events?token=${encodeURIComponent(token)}`)
-    for (const ev of ['group', 'members', 'expenses', 'settlements']) es.addEventListener(ev, onChange)
-    return () => es.close()
+    let es: EventSource | null = null
+    let closed = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let delay = 1000
+    let reconnect = false
+    const schedule = () => {
+      if (closed) return
+      timer = setTimeout(connect, delay)
+      delay = Math.min(delay * 2, 30000)
+    }
+    const connect = async () => {
+      try {
+        const { ticket } = await req<{ ticket: string; expiresInSeconds: number }>('POST', `/api/groups/${gid}/events/ticket`)
+        if (closed) return
+        es = new EventSource(`${BASE}/api/groups/${gid}/events?token=${encodeURIComponent(ticket)}`)
+        es.addEventListener('connected', () => {
+          delay = 1000
+          if (reconnect) onChange() // 끊겨 있던 동안 놓친 변경을 한 번 다시 읽는다
+          reconnect = true
+        })
+        for (const ev of ['group', 'members', 'expenses', 'settlements']) es.addEventListener(ev, onChange)
+        es.onerror = () => { es?.close(); es = null; schedule() }
+      } catch (e) {
+        if (e instanceof HttpError && (e.status === 403 || e.status === 404)) return // 그룹에서 빠졌거나 없어짐
+        schedule()
+      }
+    }
+    connect()
+    return () => { closed = true; clearTimeout(timer); es?.close() }
   },
 }
