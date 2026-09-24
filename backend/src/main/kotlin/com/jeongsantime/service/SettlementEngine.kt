@@ -145,16 +145,36 @@ object SettlementEngine {
         return out
     }
 
-    /** 직관형: 각 채무자가 채권자들에게 채권 비율대로 나눠 보낸다. 횟수는 늘지만 "누가 왜 받는지"가 명확하다. */
+    /**
+     * 직관형: 각 채무자가 채권자들에게 채권 비율대로 나눠 보낸다. 횟수는 늘지만 "누가 왜 받는지"가 명확하다.
+     *
+     * 몫을 칸마다 따로 반올림하면 보내는 합·받는 합이 1원씩 어긋난다. 그래서
+     *  - 마지막 채무자를 뺀 채무자는 비율대로 나누고, 반올림 잔차를 가장 큰 채권자 몫에 붙여 "보내는 합 = 자기 빚"을 맞추고
+     *  - 마지막 채무자는 각 채권자에게 "아직 못 받은 만큼"을 보내 "받는 합 = 자기 채권"을 맞춘다.
+     * 잔액 합이 0이므로 마지막 채무자가 보내는 합도 자기 빚과 같다.
+     */
     fun directTransfers(net: Map<UUID, BigDecimal>, scale: Int): List<Transfer> {
         val eps = BigDecimal.ONE.movePointLeft(scale).divide(BigDecimal(2))
-        val creditors = net.filter { it.value > eps }
-        val sum = creditors.values.fold(BigDecimal.ZERO) { a, b -> a + b }
+        val creditors = net.filter { it.value > eps }.toList().sortedBy { it.second } // 잔차는 가장 큰 채권자 몫에 붙도록 오름차순
+        val sum = creditors.fold(BigDecimal.ZERO) { a, b -> a + b.second }
         if (sum.signum() == 0) return emptyList()
+        val remaining = creditors.associate { it.first to it.second }.toMutableMap()
+        val debtors = net.filter { it.value < eps.negate() }.toList()
         val out = mutableListOf<Transfer>()
-        net.filter { it.value < eps.negate() }.forEach { (d, dv) ->
-            creditors.forEach { (c, cv) ->
-                val a = (dv.negate() * cv).divide(sum, scale, RoundingMode.HALF_UP)
+        debtors.forEachIndexed { di, (d, dv) ->
+            if (di == debtors.lastIndex) {
+                creditors.forEach { (c, _) ->
+                    val a = remaining.getValue(c).rnd(scale)
+                    if (a > eps) out += Transfer(d, c, a)
+                }
+                return@forEachIndexed
+            }
+            val debt = dv.negate().rnd(scale)
+            var acc = BigDecimal.ZERO
+            creditors.forEachIndexed { i, (c, cv) ->
+                val a = if (i == creditors.lastIndex) debt - acc else (debt * cv).divide(sum, scale, RoundingMode.HALF_UP)
+                acc += a
+                remaining[c] = remaining.getValue(c) - a
                 if (a > eps) out += Transfer(d, c, a)
             }
         }

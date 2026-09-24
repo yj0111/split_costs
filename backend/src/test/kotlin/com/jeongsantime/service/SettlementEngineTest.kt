@@ -98,4 +98,17 @@ class SettlementEngineTest {
         assertEquals(bd(38167), sent[young])
         assertEquals(bd(26666), sent[min])
     }
+
+    @Test
+    fun `직관형 - 반올림해도 보내는 합은 빚과, 받는 합은 채권과 정확히 같다`() {
+        // 5,000원씩 빚진 두 사람이 3,334 / 3,333 / 3,333 받을 세 사람에게 나눠 보낸다 → 1666.5 가 생겨 반올림 잔차 발생
+        val a = UUID.randomUUID(); val b = UUID.randomUUID()
+        val net = mapOf(a to bd(-5000), b to bd(-5000), cheol to bd(3334), young to bd(3333), min to bd(3333))
+        val t = SettlementEngine.directTransfers(net, 0)
+        val sent = t.groupBy { it.from }.mapValues { e -> e.value.sumOf { it.amount } }
+        assertEquals(bd(5000), sent[a]); assertEquals(bd(5000), sent[b])
+        val got = t.groupBy { it.to }.mapValues { e -> e.value.sumOf { it.amount } }
+        assertEquals(bd(3334), got[cheol]); assertEquals(bd(3333), got[young]); assertEquals(bd(3333), got[min])
+        assertTrue(t.all { it.amount.signum() > 0 })
+    }
 }
