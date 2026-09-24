@@ -53,3 +53,7 @@ spring:
   h2:
     console:
       enabled: false
+# 운영(postgres)에서는 JWT_SECRET이 없으면 기본값으로 뜨지 않고 시작 단계에서 실패한다 (토큰 위조 방지)
+app:
+  jwt:
+    secret: ${JWT_SECRET}
