@@ -6,6 +6,10 @@ import io.jsonwebtoken.Claims
 import io.jsonwebtoken.ExpiredJwtException
 import io.jsonwebtoken.Jwts
 import io.jsonwebtoken.security.Keys
+import io.swagger.v3.oas.annotations.Operation
+import io.swagger.v3.oas.annotations.media.Schema
+import io.swagger.v3.oas.annotations.security.SecurityRequirements
+import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.servlet.FilterChain
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
@@ -134,9 +138,19 @@ class AuthFilter(private val tokens: TokenService) : OncePerRequestFilter() {
     }
 }
 
-data class AnonymousRequest(val existingToken: String? = null)
-data class AuthResponse(val token: String, val userId: UUID)
+data class AnonymousRequest(
+    @field:Schema(description = "이 기기에 저장해 둔 토큰. 있으면 같은 사용자로 이어진다 (만료 180일 이내까지). 처음이면 비워 둔다.")
+    val existingToken: String? = null,
+)
 
+data class AuthResponse(
+    @field:Schema(description = "API 호출용 토큰. Authorization: Bearer <token> 으로 보낸다. 유효기간 365일")
+    val token: String,
+    @field:Schema(description = "익명 사용자 ID")
+    val userId: UUID,
+)
+
+@Tag(name = "1. 인증", description = "회원 가입 없이 기기마다 익명 사용자로 시작한다.")
 @RestController
 @RequestMapping("/api/auth")
 class AuthController(private val tokens: TokenService) {
@@ -145,6 +159,12 @@ class AuthController(private val tokens: TokenService) {
      * 기기 최초 실행 시 호출. 이미 토큰이 있으면 같은 userId로 새 토큰을 돌려준다(만료 연장).
      * 만료된 지 오래됐거나 위조된 토큰이면 새 userId를 발급한다.
      */
+    @SecurityRequirements // 토큰 없이 부른다
+    @Operation(
+        summary = "익명 로그인 (토큰 발급·연장)",
+        description = "앱을 켤 때마다 부른다. 처음이면 새 사용자를 만들고, 저장된 토큰을 보내면 같은 사용자로 새 토큰(365일)을 준다. " +
+            "만료된 지 180일이 넘었거나 위조된 토큰이면 새 사용자로 시작한다. 받은 token을 Swagger 오른쪽 위 Authorize에 넣으면 다른 API를 호출할 수 있다.",
+    )
     @PostMapping("/anonymous")
     fun anonymous(@RequestBody(required = false) body: AnonymousRequest?): AuthResponse {
         val existing = body?.existingToken?.let { tokens.parseForRefresh(it) }
