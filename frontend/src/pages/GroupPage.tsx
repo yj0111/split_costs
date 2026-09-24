@@ -36,11 +36,14 @@ export default function GroupPage({ groups, onGroupsChanged, onCreate, onOpened 
   const [mode, setMode] = useState<SettleMode>('MIN')
   const [sheet, setSheet] = useState<null | { kind: 'expense'; expense?: Expense; deposit?: boolean; template?: Expense } | { kind: 'bulk' }>(null)
 
-  const onError = useCallback((e: unknown) => toast(e instanceof HttpError ? e.body.message : t.offline), [toast, t.offline])
+  const toastError = useCallback((e: unknown) => toast(e instanceof HttpError ? e.body.message : t.offline), [toast, t.offline])
 
   const reload = useCallback(async () => {
-    try { setG(await api.groups.get(id, mode)) } catch (e) { if (e instanceof HttpError && (e.status === 404 || e.status === 403)) navigate('/'); else onError(e) }
-  }, [id, mode, navigate, onError])
+    try { setG(await api.groups.get(id, mode)) } catch (e) { if (e instanceof HttpError && (e.status === 404 || e.status === 403)) navigate('/'); else toastError(e) }
+  }, [id, mode, navigate, toastError])
+
+  // 409(다른 사람이 먼저 수정)면 메시지를 보여주고 최신 내용을 다시 읽는다. 시트는 열어 둬서 입력한 값을 잃지 않게 한다.
+  const onError = useCallback((e: unknown) => { toastError(e); if (e instanceof HttpError && e.status === 409) reload() }, [toastError, reload])
 
   useEffect(() => { onOpened(id); reload() }, [id, mode, reload, onOpened])
   useEffect(() => api.subscribe(id, reload), [id, reload])

@@ -41,6 +41,8 @@ export interface ExpenseRequest {
   title?: string; amount: number; currency?: string; rate?: number
   kind: ExpenseKind; splitType: SplitType; category: string; date: string
   payers: Payer[]; participants: UUID[]; shares: Record<UUID, number>
+  /** 수정할 때 보고 있던 지출 버전. 서버 버전과 다르면 409 (다른 사람이 먼저 고침) */
+  version?: number
 }
 
 export interface ApiError { code: string; message: string }

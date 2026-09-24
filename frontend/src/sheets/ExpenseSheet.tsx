@@ -72,11 +72,12 @@ export default function ExpenseSheet({ ctx, expense, deposit, template, onClose,
       title: d.title.trim() || undefined, amount: amt, currency: d.currency, rate: foreign ? +d.rate : 1, kind: d.kind, splitType: d.kind === 'EXPENSE' ? d.splitType : 'EQUAL',
       category: d.category, date: d.date, payers: payers.map(p => ({ memberId: p.memberId, amount: +p.amount })), participants: d.kind === 'DEPOSIT' ? [] : d.participants, shares,
     }
-    try { if (expense) await api.expenses.update(g.id, expense.id, body); else await api.expenses.add(g.id, body); onSaved() } catch (e) { onError(e) }
+    // 409 뒤에 ctx.g가 새로 읽히면 최신 버전으로 보낸다 → 충돌 안내를 본 사용자가 다시 저장하면 반영된다
+    try { if (expense) await api.expenses.update(g.id, expense.id, { ...body, version: g.expenses.find(x => x.id === expense.id)?.version ?? expense.version }); else await api.expenses.add(g.id, body); onSaved() } catch (e) { onError(e) }
   }
   const remove = async () => { if (!expense) return; try { await api.expenses.remove(g.id, expense.id); onSaved() } catch (e) { onError(e) } }
 
-  const kindOpts = useMemo<[ExpenseKind, string][]>(() => [['EXPENSE', t.k_exp], ['LOAN', t.k_iou], ...(g.fundEnabled ? [['DEPOSIT', t.k_dep] as [ExpenseKind, string]] : [])], [g.fundEnabled, t])
+  const kindOpts = useMemo<[ExpenseKind, string][]>(() => [['EXPENSE', t.k_exp], ['LOAN', t.k_iou], ...(g.fundEnabled && g.treasurerId ? [['DEPOSIT', t.k_dep] as [ExpenseKind, string]] : [])], [g.fundEnabled, t])
 
   return (
     <Modal title={expense ? t.e_edit : t.e_new} onClose={onClose}
