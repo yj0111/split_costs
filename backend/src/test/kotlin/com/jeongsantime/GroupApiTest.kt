@@ -2,22 +2,37 @@ package com.jeongsantime
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.jeongsantime.config.AppProperties
+import io.jsonwebtoken.Jwts
+import io.jsonwebtoken.security.Keys
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.http.MediaType
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.request
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
+import java.nio.charset.StandardCharsets
+import java.time.Duration
+import java.time.Instant
+import java.util.Date
+import java.util.UUID
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
 
 /** 익명 인증 → 그룹 생성 → 지출 추가 → 정산 요약 → 초대 링크 참여까지 한 흐름. */
 @SpringBootTest
 @AutoConfigureMockMvc
-class GroupApiTest(@Autowired val mvc: MockMvc, @Autowired val om: ObjectMapper) {
+class GroupApiTest(@Autowired val mvc: MockMvc, @Autowired val om: ObjectMapper, @Autowired val props: AppProperties) {
 
     private fun token(): String {
         val res = mvc.perform(post("/api/auth/anonymous").contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isOk).andReturn()
@@ -25,6 +40,21 @@ class GroupApiTest(@Autowired val mvc: MockMvc, @Autowired val om: ObjectMapper)
     }
 
     private fun json(res: String): JsonNode = om.readTree(res)
+
+    private fun MockHttpServletRequestBuilder.auth(tok: String) =
+        header("Authorization", "Bearer $tok").contentType(MediaType.APPLICATION_JSON)
+
+    /** 그룹을 만들고 (groupId, memberIds) 를 돌려준다 */
+    private fun group(tok: String): Pair<String, List<String>> {
+        val g = json(mvc.perform(post("/api/groups").auth(tok).content("""{"name":"테스트","currency":"KRW","memberNames":["유정","예슬","민수"]}"""))
+            .andExpect(status().isCreated).andReturn().response.contentAsString)
+        return g["id"].asText() to g["members"].map { it["id"].asText() }
+    }
+
+    private fun expenseBody(ids: List<String>, amount: Int = 90000, extra: String = ""): String {
+        val parts = ids.joinToString(",", "[", "]") { "\"$it\"" }
+        return """{"title":"저녁","amount":$amount,"payers":[{"memberId":"${ids[0]}","amount":$amount}],"participants":$parts$extra}"""
+    }
 
     @Test
     fun `그룹 생성부터 정산 요약, 링크 참여까지`() {
@@ -66,5 +96,29 @@ class GroupApiTest(@Autowired val mvc: MockMvc, @Autowired val om: ObjectMapper)
 
         // 인증 없이는 401
         mvc.perform(get("/api/groups/$gid")).andExpect(status().isUnauthorized)
+    }
+
+    @Test
+    fun `지출 수정 - 옛 버전으로 덮어쓰면 409`() {
+        val tok = token()
+        val (gid, ids) = group(tok)
+        val created = json(mvc.perform(post("/api/groups/$gid/expenses").auth(tok).content(expenseBody(ids))).andExpect(status().isCreated).andReturn().response.contentAsString)
+        val eid = created["id"].asText()
+        val v0 = created["version"].asLong()
+
+        // 최신 버전으로 수정 → 성공, 응답에 올라간 버전이 담긴다
+        val updated = json(mvc.perform(put("/api/groups/$gid/expenses/$eid").auth(tok).content(expenseBody(ids, 60000, ",\"version\":$v0")))
+            .andExpect(status().isOk).andReturn().response.contentAsString)
+        val v1 = updated["version"].asLong()
+        assertTrue(v1 > v0)
+
+        // 다른 사람이 옛 버전(v0)을 들고 저장 → 409, 내용은 그대로
+        mvc.perform(put("/api/groups/$gid/expenses/$eid").auth(tok).content(expenseBody(ids, 30000, ",\"version\":$v0")))
+            .andExpect(status().isConflict).andExpect(jsonPath("$.code").value("conflict"))
+        val detail = json(mvc.perform(get("/api/groups/$gid").auth(tok)).andReturn().response.contentAsString)
+        assertEquals(60000, detail["summary"]["total"].asInt())
+
+        // 새 버전으로 다시 저장하면 반영된다
+        mvc.perform(put("/api/groups/$gid/expenses/$eid").auth(tok).content(expenseBody(ids, 30000, ",\"version\":$v1"))).andExpect(status().isOk)
     }
 }

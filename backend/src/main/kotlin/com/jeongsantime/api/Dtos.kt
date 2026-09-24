@@ -52,6 +52,8 @@ data class ExpenseRequest(
     @field:NotNull val payers: List<PayerDto>,
     val participants: List<UUID> = emptyList(),
     val shares: Map<UUID, BigDecimal> = emptyMap(),
+    /** 수정(PUT) 때 클라이언트가 보고 있던 지출 버전. 서버 버전과 다르면 409. 생략하면 검사하지 않는다(구버전 호환). */
+    val version: Long? = null,
 )
 
 data class BulkExpenseRequest(val items: List<ExpenseRequest>)

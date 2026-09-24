@@ -19,6 +19,7 @@ import com.jeongsantime.api.toDto
 import com.jeongsantime.api.toSummary
 import com.jeongsantime.config.AppProperties
 import com.jeongsantime.config.BadRequestException
+import com.jeongsantime.config.ConflictException
 import com.jeongsantime.config.ForbiddenException
 import com.jeongsantime.config.NotFoundException
 import com.jeongsantime.domain.Expense
@@ -224,7 +225,7 @@ class GroupService(
         val e = Expense(group = g, title = "", amount = req.amount, currency = g.currency, date = req.date ?: LocalDate.now())
         applyExpense(g, e, req, userId)
         g.expenses += e
-        groups.save(g)
+        groups.saveAndFlush(g)
         events.publish(g.id, "expenses")
         return ExpenseDto.from(e)
     }
@@ -242,7 +243,11 @@ class GroupService(
     fun updateExpense(groupId: UUID, expenseId: UUID, req: ExpenseRequest, userId: UUID): ExpenseDto {
         val g = load(groupId); requireMember(g, userId)
         val e = g.expenses.find { it.id == expenseId } ?: throw NotFoundException("지출을 찾을 수 없어요")
+        // 낙관적 락: 클라이언트가 본 버전이 지금 버전과 다르면 그 사이 누가 고친 것 → 덮어쓰지 않는다
+        if (req.version != null && req.version != e.version) throw ConflictException()
         applyExpense(g, e, req, userId)
+        // 응답에 올라간 뒤의 새 version을 담으려면 여기서 flush 해야 한다 (다음 수정 때 이 값을 보낸다)
+        expenses.flush()
         events.publish(g.id, "expenses")
         return ExpenseDto.from(e)
     }

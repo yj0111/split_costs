@@ -1,8 +1,10 @@
 package com.jeongsantime.config
 
 import jakarta.persistence.EntityNotFoundException
+import jakarta.persistence.OptimisticLockException
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
+import org.springframework.orm.ObjectOptimisticLockingFailureException
 import org.springframework.web.bind.MethodArgumentNotValidException
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
@@ -14,6 +16,10 @@ class NotFoundException(message: String) : RuntimeException(message)
 class ForbiddenException(message: String) : RuntimeException(message)
 class BadRequestException(message: String) : RuntimeException(message)
 class UnauthorizedException(message: String = "인증이 필요해요") : RuntimeException(message)
+/** 다른 사람이 먼저 고친 데이터를 옛 버전으로 덮어쓰려 할 때 (낙관적 락). */
+class ConflictException(message: String = CONFLICT_MESSAGE) : RuntimeException(message)
+
+const val CONFLICT_MESSAGE = "다른 사람이 먼저 수정했어요. 새로 불러온 내용을 확인하고 다시 저장해주세요"
 
 @RestControllerAdvice
 class ApiExceptionHandler {
@@ -33,6 +39,15 @@ class ApiExceptionHandler {
     @ExceptionHandler(BadRequestException::class, IllegalArgumentException::class)
     fun badRequest(e: RuntimeException) =
         ResponseEntity.status(HttpStatus.BAD_REQUEST).body(ApiError("bad_request", e.message ?: "요청이 올바르지 않아요"))
+
+    @ExceptionHandler(ConflictException::class)
+    fun conflict(e: ConflictException) =
+        ResponseEntity.status(HttpStatus.CONFLICT).body(ApiError("conflict", e.message ?: CONFLICT_MESSAGE))
+
+    /** 같은 순간에 두 요청이 같은 행을 고쳐 DB 단계에서 버전 충돌이 난 경우 */
+    @ExceptionHandler(ObjectOptimisticLockingFailureException::class, OptimisticLockException::class)
+    fun optimisticLock(e: RuntimeException) =
+        ResponseEntity.status(HttpStatus.CONFLICT).body(ApiError("conflict", CONFLICT_MESSAGE))
 
     @ExceptionHandler(MethodArgumentNotValidException::class)
     fun validation(e: MethodArgumentNotValidException): ResponseEntity<ApiError> {
