@@ -138,4 +138,19 @@ class GroupApiTest(@Autowired val mvc: MockMvc, @Autowired val om: ObjectMapper,
         // 정상 항목은 들어간다
         mvc.perform(post("/api/groups/$gid/expenses/bulk").auth(tok).content("{\"items\":[${expenseBody(ids, 30000)}]}")).andExpect(status().isCreated)
     }
+
+    @Test
+    fun `총무 없이 회비를 받을 수 없고, 총무가 있으면 잔액 합이 0`() {
+        val tok = token()
+        val (gid, ids) = group(tok)
+        val deposit = """{"kind":"DEPOSIT","amount":30000,"payers":[{"memberId":"${ids[0]}","amount":10000},{"memberId":"${ids[1]}","amount":10000},{"memberId":"${ids[2]}","amount":10000}]}"""
+        mvc.perform(patch("/api/groups/$gid").auth(tok).content("""{"fundEnabled":true}""")).andExpect(status().isOk)
+        mvc.perform(post("/api/groups/$gid/expenses").auth(tok).content(deposit)).andExpect(status().isBadRequest)
+
+        mvc.perform(patch("/api/groups/$gid").auth(tok).content("""{"treasurerId":"${ids[0]}"}""")).andExpect(status().isOk)
+        mvc.perform(post("/api/groups/$gid/expenses").auth(tok).content(deposit)).andExpect(status().isCreated)
+        mvc.perform(post("/api/groups/$gid/expenses").auth(tok).content(expenseBody(ids))).andExpect(status().isCreated)
+        val net = json(mvc.perform(get("/api/groups/$gid").auth(tok)).andReturn().response.contentAsString)["summary"]["net"]
+        assertEquals(0, net.sumOf { it.asInt() })
+    }
 }
