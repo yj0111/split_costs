@@ -1,5 +1,6 @@
 package com.jeongsantime.api
 
+import com.jeongsantime.auth.TokenService
 import com.jeongsantime.auth.currentUser
 import com.jeongsantime.service.GroupEventPublisher
 import com.jeongsantime.service.GroupService
@@ -24,7 +25,7 @@ import java.util.UUID
 
 @RestController
 @RequestMapping("/api/groups")
-class GroupController(private val service: GroupService, private val events: GroupEventPublisher) {
+class GroupController(private val service: GroupService, private val events: GroupEventPublisher, private val tokens: TokenService) {
 
     @GetMapping
     fun list(req: HttpServletRequest) = service.listMine(req.currentUser().id)
@@ -87,10 +88,19 @@ class GroupController(private val service: GroupService, private val events: Gro
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun deleteSettlement(@PathVariable id: UUID, @PathVariable settlementId: UUID, req: HttpServletRequest) = service.deleteSettlement(id, settlementId, req.currentUser().id)
 
-    // 실시간 (SSE). 브라우저 EventSource는 헤더를 못 붙이므로 토큰은 ?token= 으로 받는다 → AuthFilter 우회용 별도 처리
+    // 실시간 (SSE).
+    // 브라우저 EventSource는 헤더를 못 붙여서 토큰을 쿼리로 보내야 한다. 쿼리는 로그에 남으므로
+    // access 토큰 대신, 헤더 인증으로 받은 1분짜리 그룹 전용 티켓을 쓴다 (AuthFilter 참고).
+    @PostMapping("/{id}/events/ticket")
+    fun eventsTicket(@PathVariable id: UUID, req: HttpServletRequest): SseTicketDto {
+        val userId = req.currentUser().id
+        service.requireMembership(id, userId)
+        return SseTicketDto(tokens.issueSseTicket(userId, id), TokenService.SSE_TICKET_TTL.seconds)
+    }
+
     @GetMapping("/{id}/events", produces = [MediaType.TEXT_EVENT_STREAM_VALUE])
     fun events(@PathVariable id: UUID, req: HttpServletRequest): SseEmitter {
-        service.detail(id, req.currentUser().id, SettlementEngine.Mode.MIN) // 권한 확인
+        service.requireMembership(id, req.currentUser().id) // 티켓 발급 뒤 멤버에서 빠졌을 수도 있다
         return events.subscribe(id)
     }
 }

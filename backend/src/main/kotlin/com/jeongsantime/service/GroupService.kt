@@ -91,6 +91,14 @@ class GroupService(
         }
     }
 
+    /** SSE 구독·티켓 발급 전 권한 확인. 정산 계산 없이 멤버십만 본다. */
+    @Transactional(readOnly = true)
+    fun requireMembership(groupId: UUID, userId: UUID) {
+        if (memberships.findByGroupIdAndUserId(groupId, userId) != null) return
+        if (!groups.existsById(groupId)) throw NotFoundException("그룹을 찾을 수 없어요")
+        throw ForbiddenException("이 그룹에 참여하고 있지 않아요")
+    }
+
     @Transactional(readOnly = true)
     fun detail(groupId: UUID, userId: UUID, mode: SettlementEngine.Mode): GroupDetailDto {
         val g = load(groupId)

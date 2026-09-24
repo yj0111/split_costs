@@ -169,6 +169,25 @@ class GroupApiTest(@Autowired val mvc: MockMvc, @Autowired val om: ObjectMapper,
     }
 
     @Test
+    fun `SSE는 쿼리로 access 토큰을 받지 않고 그룹 전용 단기 티켓만 받는다`() {
+        val tok = token()
+        val (gid, _) = group(tok)
+        val (otherGid, _) = group(tok)
+
+        // 예전 방식(access 토큰을 쿼리로) → 401
+        mvc.perform(get("/api/groups/$gid/events").param("token", tok)).andExpect(status().isUnauthorized)
+
+        val ticket = json(mvc.perform(post("/api/groups/$gid/events/ticket").auth(tok)).andExpect(status().isOk).andReturn().response.contentAsString)["ticket"].asText()
+        mvc.perform(get("/api/groups/$gid/events").param("token", ticket)).andExpect(request().asyncStarted())
+        // 티켓은 다른 그룹 SSE에도, 일반 API에도 못 쓴다
+        mvc.perform(get("/api/groups/$otherGid/events").param("token", ticket)).andExpect(status().isUnauthorized)
+        mvc.perform(get("/api/groups/$gid").auth(ticket)).andExpect(status().isUnauthorized)
+
+        // 멤버가 아니면 티켓을 못 받는다
+        mvc.perform(post("/api/groups/$gid/events/ticket").auth(token())).andExpect(status().isForbidden)
+    }
+
+    @Test
     fun `그룹 목록 요약 - 멤버 수, 지출 수, 합계`() {
         val tok = token()
         val (gid, ids) = group(tok)
@@ -183,5 +202,20 @@ class GroupApiTest(@Autowired val mvc: MockMvc, @Autowired val om: ObjectMapper,
         assertEquals(2, g["expenseCount"].asInt())
         assertEquals(90000, g["total"].asInt()) // 빌려준 돈은 총 지출에 안 들어간다
         assertEquals("OWNER", g["role"].asText())
+    }
+
+    @Test
+    fun `만료된 토큰도 유예 기간 안이면 같은 userId로 재발급한다`() {
+        val key = Keys.hmacShaKeyFor(props.jwt.secret.toByteArray(StandardCharsets.UTF_8))
+        fun expired(uid: UUID, ago: Duration) = Jwts.builder().subject(uid.toString()).claim("typ", "access")
+            .issuedAt(Date.from(Instant.now().minus(ago).minus(Duration.ofDays(1)))).expiration(Date.from(Instant.now().minus(ago))).signWith(key).compact()
+        fun refresh(t: String) = json(mvc.perform(post("/api/auth/anonymous").contentType(MediaType.APPLICATION_JSON).content("{\"existingToken\":\"$t\"}"))
+            .andExpect(status().isOk).andReturn().response.contentAsString)["userId"].asText()
+
+        val uid = UUID.randomUUID()
+        assertEquals(uid.toString(), refresh(expired(uid, Duration.ofDays(10))))
+        assertNotEquals(uid.toString(), refresh(expired(uid, Duration.ofDays(400))))
+        // 만료된 토큰으로 API를 직접 부르는 건 여전히 401
+        mvc.perform(get("/api/groups").auth(expired(uid, Duration.ofDays(10)))).andExpect(status().isUnauthorized)
     }
 }

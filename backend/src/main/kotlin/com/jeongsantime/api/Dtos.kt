@@ -126,6 +126,8 @@ data class GroupDetailDto(
     val summary: SettlementSummaryDto,
 )
 
+data class SseTicketDto(val ticket: String, val expiresInSeconds: Long)
+
 data class InvitePreviewDto(val groupId: UUID, val name: String, val memberCount: Int, val members: List<MemberDto>)
 
 fun Member.toDto(me: UUID) = MemberDto(id, name, userId != null, userId == me)
