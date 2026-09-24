@@ -35,6 +35,7 @@ import com.jeongsantime.repository.GroupRepository
 import com.jeongsantime.repository.MemberRepository
 import com.jeongsantime.repository.MembershipRepository
 import com.jeongsantime.repository.SettlementRepository
+import jakarta.persistence.EntityManager
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
@@ -54,6 +55,7 @@ class GroupService(
     private val settlements: SettlementRepository,
     private val events: GroupEventPublisher,
     private val props: AppProperties,
+    private val em: EntityManager,
 ) {
     private val rnd = SecureRandom()
     private val alphabet = "abcdefghjkmnpqrstuvwxyz23456789" // 헷갈리는 글자(l, o, 0, 1, i) 제외
@@ -259,7 +261,10 @@ class GroupService(
         val e = Expense(group = g, title = "", amount = req.amount, currency = g.currency, date = req.date ?: LocalDate.now())
         applyExpense(g, e, req, userId)
         g.expenses += e
-        groups.saveAndFlush(g)
+        // id를 미리 정해 둔 엔티티라 save()는 merge로 처리되고, 그러면 저장되는 건 복사본이라 e.version이 DB와 어긋난다.
+        // persist로 e 자체를 관리 상태로 만들고 flush 해서, 응답의 version이 실제 저장된 값이 되게 한다.
+        em.persist(e)
+        em.flush()
         events.publish(g.id, "expenses")
         return ExpenseDto.from(e)
     }
@@ -267,9 +272,9 @@ class GroupService(
     fun addExpenses(groupId: UUID, req: BulkExpenseRequest, userId: UUID): List<ExpenseDto> {
         val g = load(groupId); requireMember(g, userId)
         val created = req.items.map { r ->
-            Expense(group = g, title = "", amount = r.amount, currency = g.currency, date = r.date ?: LocalDate.now()).also { applyExpense(g, it, r, userId); g.expenses += it }
+            Expense(group = g, title = "", amount = r.amount, currency = g.currency, date = r.date ?: LocalDate.now()).also { applyExpense(g, it, r, userId); g.expenses += it; em.persist(it) }
         }
-        groups.save(g)
+        em.flush() // addExpense 와 같은 이유: 응답 version을 실제 저장 값과 맞춘다
         events.publish(g.id, "expenses")
         return created.map { ExpenseDto.from(it) }
     }
