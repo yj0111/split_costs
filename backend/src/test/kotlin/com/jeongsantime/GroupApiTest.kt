@@ -153,4 +153,18 @@ class GroupApiTest(@Autowired val mvc: MockMvc, @Autowired val om: ObjectMapper,
         val net = json(mvc.perform(get("/api/groups/$gid").auth(tok)).andReturn().response.contentAsString)["summary"]["net"]
         assertEquals(0, net.sumOf { it.asInt() })
     }
+
+    @Test
+    fun `멤버를 지우면 그 이름을 이어받은 사용자의 접근 권한도 사라진다`() {
+        val owner = token()
+        val (gid, _) = group(owner)
+        val code = json(mvc.perform(get("/api/groups/$gid").auth(owner)).andReturn().response.contentAsString)["inviteCode"].asText()
+        val guest = token()
+        val joined = json(mvc.perform(post("/api/invites/$code/join").auth(guest).content("""{"name":"지수"}""")).andExpect(status().isOk).andReturn().response.contentAsString)
+        val jisu = joined["members"].first { it["isMe"].asBoolean() }["id"].asText()
+        mvc.perform(get("/api/groups/$gid").auth(guest)).andExpect(status().isOk)
+
+        mvc.perform(delete("/api/groups/$gid/members/$jisu").auth(owner)).andExpect(status().isNoContent)
+        mvc.perform(get("/api/groups/$gid").auth(guest)).andExpect(status().isForbidden)
+    }
 }

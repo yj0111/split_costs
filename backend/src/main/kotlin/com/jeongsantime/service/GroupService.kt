@@ -176,6 +176,12 @@ class GroupService(
         if (g.treasurerId == memberId) throw BadRequestException("총무는 먼저 다른 사람으로 바꿔주세요")
         val used = g.expenses.any { e -> memberId in e.participants || memberId in e.payers.keys } || g.settlements.any { it.fromMemberId == memberId || it.toMemberId == memberId }
         if (used) throw BadRequestException("지출에 포함된 멤버는 삭제할 수 없어요")
+        // 링크로 들어와 이 이름을 이어받은 사용자가 있으면 그 사람의 그룹 접근 권한도 함께 회수한다
+        m.userId?.let { uid ->
+            val ms = g.memberships.find { it.userId == uid }
+            if (ms?.role == Role.OWNER) throw BadRequestException("그룹을 만든 사람은 삭제할 수 없어요")
+            ms?.let { g.memberships.remove(it) }
+        }
         g.members.remove(m)
         events.publish(g.id, "members")
     }
