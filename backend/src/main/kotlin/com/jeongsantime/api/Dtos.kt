@@ -8,7 +8,9 @@ import com.jeongsantime.domain.Role
 import com.jeongsantime.domain.Settlement
 import com.jeongsantime.domain.SplitType
 import com.jeongsantime.service.SettlementEngine
+import jakarta.validation.Valid
 import jakarta.validation.constraints.DecimalMin
+import jakarta.validation.constraints.NotEmpty
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.NotNull
 import jakarta.validation.constraints.Size
@@ -49,14 +51,15 @@ data class ExpenseRequest(
     val splitType: SplitType = SplitType.EQUAL,
     val category: String = "기타",
     val date: LocalDate? = null,
-    @field:NotNull val payers: List<PayerDto>,
+    @field:NotNull @field:Valid val payers: List<PayerDto>, // 비어 있으면 서비스에서 "결제한 사람을 선택하세요"
     val participants: List<UUID> = emptyList(),
     val shares: Map<UUID, BigDecimal> = emptyMap(),
     /** 수정(PUT) 때 클라이언트가 보고 있던 지출 버전. 서버 버전과 다르면 409. 생략하면 검사하지 않는다(구버전 호환). */
     val version: Long? = null,
 )
 
-data class BulkExpenseRequest(val items: List<ExpenseRequest>)
+/** 한 번에 넣기. 각 항목도 단건과 같은 규칙으로 검증한다. */
+data class BulkExpenseRequest(@field:NotEmpty @field:Size(max = 200) @field:Valid val items: List<ExpenseRequest>)
 
 data class SettlementRequest(
     @field:NotNull val fromMemberId: UUID,

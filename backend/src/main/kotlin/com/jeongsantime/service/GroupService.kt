@@ -197,6 +197,7 @@ class GroupService(
             if (participants.any { it !in memberIds }) throw BadRequestException("참여자가 그룹 멤버가 아니에요")
         }
         if (req.kind == ExpenseKind.DEPOSIT && !g.fundEnabled) throw BadRequestException("공동경비를 먼저 켜주세요")
+        if (req.shares.values.any { it.signum() < 0 }) throw BadRequestException("나눌 몫은 0 이상이어야 해요")
 
         val splitType = if (req.kind == ExpenseKind.LOAN) SplitType.EQUAL else req.splitType
         val shares = when (splitType) {

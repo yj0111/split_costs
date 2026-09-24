@@ -121,4 +121,21 @@ class GroupApiTest(@Autowired val mvc: MockMvc, @Autowired val om: ObjectMapper,
         // 새 버전으로 다시 저장하면 반영된다
         mvc.perform(put("/api/groups/$gid/expenses/$eid").auth(tok).content(expenseBody(ids, 30000, ",\"version\":$v1"))).andExpect(status().isOk)
     }
+
+    @Test
+    fun `한 번에 넣기와 결제자 금액도 검증한다`() {
+        val tok = token()
+        val (gid, ids) = group(tok)
+        // 한 번에 넣기 항목의 금액 0 → 400
+        mvc.perform(post("/api/groups/$gid/expenses/bulk").auth(tok).content("{\"items\":[${expenseBody(ids, 0)}]}"))
+            .andExpect(status().isBadRequest).andExpect(jsonPath("$.code").value("validation"))
+        // 빈 목록 → 400
+        mvc.perform(post("/api/groups/$gid/expenses/bulk").auth(tok).content("""{"items":[]}""")).andExpect(status().isBadRequest)
+        // 결제자 금액이 음수 (합계는 맞음) → 400
+        mvc.perform(post("/api/groups/$gid/expenses").auth(tok).content(
+            """{"amount":10000,"payers":[{"memberId":"${ids[0]}","amount":15000},{"memberId":"${ids[1]}","amount":-5000}],"participants":["${ids[0]}","${ids[1]}"]}"""
+        )).andExpect(status().isBadRequest)
+        // 정상 항목은 들어간다
+        mvc.perform(post("/api/groups/$gid/expenses/bulk").auth(tok).content("{\"items\":[${expenseBody(ids, 30000)}]}")).andExpect(status().isCreated)
+    }
 }
